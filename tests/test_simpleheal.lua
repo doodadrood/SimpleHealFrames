@@ -45,8 +45,9 @@ end
 -- compared, concatenated, or converted without pcall / issecretvalue guards.
 -- =========================================================================
 local secretRegistry = setmetatable({}, { __mode = "k" })
+local secretBackingValues = setmetatable({}, { __mode = "k" })
 
-local function create_secret_value(label)
+local function create_secret_value(label, backingValue)
     local proxy = newproxy(true)
     local mt = getmetatable(proxy)
     local function taint_err()
@@ -64,6 +65,9 @@ local function create_secret_value(label)
     mt.__div = taint_err
     mt.__tostring = taint_err
     secretRegistry[proxy] = true
+    if backingValue ~= nil then
+        secretBackingValues[proxy] = backingValue
+    end
     return proxy
 end
 
@@ -264,7 +268,9 @@ local function NewMockWidget(frameType, name, parent)
     function w:SetBackdropColor() end
     function w:SetBackdropBorderColor(r, g, b, a) self._borderColor = { r, g, b, a } end
     function w:SetMovable() end
-    function w:EnableMouse() end
+    function w:EnableMouse(enabled) self._mouseEnabled = enabled end
+    function w:SetMouseClickEnabled(enabled) self._mouseClickEnabled = enabled end
+    function w:SetMouseMotionEnabled(enabled) self._mouseMotionEnabled = enabled end
     function w:EnableKeyboard() end
     function w:SetPropagateKeyboardInput() end
     function w:IsMouseOver() return self._mouseOver end
@@ -279,20 +285,39 @@ local function NewMockWidget(frameType, name, parent)
     function w:GetEffectiveScale() return 1.0 end
     function w:SetScrollChild() end
     function w:SetStatusBarTexture() end
-    function w:SetStatusBarColor() end
+    function w:SetStatusBarColor(r, g, b, a) self._barColor = { r, g, b, a } end
     function w:SetMinMaxValues(minV, maxV) self._min, self._max = minV, maxV end
     function w:GetMinMaxValues() return self._min, self._max end
     function w:SetValue(v) self._val = v end
     function w:GetValue() return self._val end
-    function w:SetColorTexture() end
-    function w:SetTexture() end
+    function w:SetColorTexture(r, g, b, a) self._colorTexture = { r, g, b, a } end
+    function w:SetTexture(tex) self._texture = tex end
     function w:SetTexCoord() end
     function w:SetBlendMode() end
     function w:SetJustifyH() end
     function w:SetTextColor() end
     function w:SetShadowColor() end
     function w:SetShadowOffset() end
+    function w:SetDrawEdge() end
+    function w:SetHideCountdownNumbers() end
+    function w:SetReverse() end
+    function w:SetCooldown(start, duration) self._cooldown = { start = start, duration = duration } end
+    function w:SetCooldownFromDurationObject(durObj) self._cooldownDurationObj = durObj end
     function w:SetText(t) self._text = t end
+    function w:SetFormattedText(fmt, ...)
+        local args = { ... }
+        for i = 1, #args do
+            if _G.issecretvalue(args[i]) then
+                local real = secretBackingValues[args[i]]
+                if real ~= nil then
+                    args[i] = real
+                else
+                    error("FontString:SetFormattedText mock missing backing value", 2)
+                end
+            end
+        end
+        self._text = string.format(fmt, unpack(args))
+    end
     function w:GetText() return self._text end
 
     function w:SetAttribute(k, v)
@@ -1063,6 +1088,249 @@ run_test("17. Out-of-Zone Target Macro Binding, CompactUnitFrame_SetUnit Sync & 
     CompactUnitFrame_SetUpFrame(secretUnitFrame)
     assert_eq(secretUnitFrame:GetAttribute("ctrl-alt-macrotext1"), "/target [@mouseover,exists]",
         "Secret unit token safely falls back to @mouseover")
+end)
+
+run_test("18. Solo & Pet Bar Health/Mana Percentage + Value (Standard & WoW 12.0 Secret Values)", function()
+    -- Verify middle-aligned vertical anchoring on soloFrame health & mana text
+    assert_eq(soloFrame.healthLeftText._points[1][1], "LEFT", "healthLeftText must be middle-left aligned")
+    assert_eq(soloFrame.healthLeftText._points[1][5], 1, "healthLeftText vertical offset must be 1")
+    assert_eq(soloFrame.healthRightText._points[1][1], "RIGHT", "healthRightText must be middle-right aligned")
+    assert_eq(soloFrame.healthRightText._points[1][5], 1, "healthRightText vertical offset must be 1")
+
+    -- Standard numeric values (matching Player Frame: 94% / 142 and 77% / 72)
+    mockState.units.player.hp = 142
+    mockState.units.player.maxHp = 151
+    mockState.units.player.power = 72
+    mockState.units.player.maxPower = 93
+    mockState.units.pet.hp = 250
+    mockState.units.pet.maxHp = 500
+    petFrame:Show()
+
+    mainEventFrame:FireEvent("UNIT_HEALTH", "player")
+    mainEventFrame:FireEvent("UNIT_POWER_UPDATE", "player")
+    flush_timers()
+
+    assert_eq(soloFrame.healthLeftText:GetText(), "94%", "Solo health percentage displays 94%")
+    assert_eq(soloFrame.healthRightText:GetText(), "142", "Solo health value displays 142")
+    assert_eq(soloFrame.manaLeftText:GetText(), "77%", "Solo mana percentage displays 77%")
+    assert_eq(soloFrame.manaRightText:GetText(), "72", "Solo mana value displays 72")
+    assert_eq(petFrame.healthLeftText:GetText(), "50%", "Pet health percentage displays 50%")
+    assert_eq(petFrame.healthRightText:GetText(), "250", "Pet health value displays 250")
+
+    -- WoW 12.0 secret values via UnitHealthPercent / UnitPowerPercent + CurveConstants.ScaleTo100
+    _G.CurveConstants = { ScaleTo100 = {} }
+    _G.UnitHealthPercent = function(unit, _, curve)
+        assert_true(curve == _G.CurveConstants.ScaleTo100, "Must pass CurveConstants.ScaleTo100 to UnitHealthPercent")
+        if unit == "player" then return create_secret_value("SecretHPPct", 94) end
+        return create_secret_value("SecretPetHPPct", 50)
+    end
+    _G.UnitPowerPercent = function(unit, _, _, curve)
+        assert_true(curve == _G.CurveConstants.ScaleTo100, "Must pass CurveConstants.ScaleTo100 to UnitPowerPercent")
+        return create_secret_value("SecretPowerPct", 77)
+    end
+    _G.PowerBarColor = {
+        MANA = { r = 0.0, g = 0.4, b = 0.9 },
+        RAGE = { r = 1.0, g = 0.0, b = 0.0 },
+    }
+    _G.UnitPowerType = function() return 1, "RAGE" end
+
+    mockState.units.player.hp = create_secret_value("SecretHP", 142)
+    mockState.units.player.maxHp = create_secret_value("SecretMaxHP", 151)
+    mockState.units.player.power = create_secret_value("SecretPower", 72)
+    mockState.units.player.maxPower = create_secret_value("SecretMaxPower", 93)
+
+    mainEventFrame:FireEvent("UNIT_DISPLAYPOWER", "player")
+    flush_timers()
+
+    assert_eq(soloFrame.healthLeftText:GetText(), "94%", "Secret health percentage renders via SetFormattedText")
+    assert_eq(soloFrame.healthRightText:GetText(), "142", "Secret health value renders via SetFormattedText")
+    assert_eq(soloFrame.manaLeftText:GetText(), "77%", "Secret power percentage renders via SetFormattedText")
+    assert_eq(soloFrame.manaRightText:GetText(), "72", "Secret power value renders via SetFormattedText")
+    assert_eq(soloFrame.manaBar._barColor[1], 1.0, "UNIT_DISPLAYPOWER updates power bar color to Rage red")
+
+    -- Restore mocks
+    _G.CurveConstants = nil
+    _G.UnitHealthPercent = nil
+    _G.UnitPowerPercent = nil
+    _G.PowerBarColor = nil
+    _G.UnitPowerType = nil
+    mockState.units.player.hp = 1000
+    mockState.units.player.maxHp = 1000
+    mockState.units.player.power = 800
+    mockState.units.player.maxPower = 1000
+end)
+
+run_test("19. Solo Frame Raid-Style HoTs (Bottom-Right) & Debuffs (Bottom-Left) + Secret Aura Safety", function()
+    -- Verify anchoring and click-passthrough on aura icon buttons
+    assert_eq(soloFrame.buffFrames[1]._points[1][1], "BOTTOMRIGHT", "Buff/HoT icons anchor to BOTTOMRIGHT of healthBar")
+    assert_eq(soloFrame.debuffFrames[1]._points[1][1], "BOTTOMLEFT", "Debuff icons anchor to BOTTOMLEFT of healthBar")
+    assert_eq(soloFrame.buffFrames[1]._mouseClickEnabled, false, "Buff icons must pass clicks through for click-casting")
+    assert_eq(soloFrame.debuffFrames[1]._mouseClickEnabled, false, "Debuff icons must pass clicks through for click-casting")
+
+    -- Mock WoW 12.0 C_UnitAuras.GetUnitAuras, GetAuraDuration, GetAuraApplicationDisplayCount
+    local origGetUnitAuras = _G.C_UnitAuras.GetUnitAuras
+    local origGetAuraDuration = _G.C_UnitAuras.GetAuraDuration
+    local origGetAuraApps = _G.C_UnitAuras.GetAuraApplicationDisplayCount
+    _G.DebuffTypeColor = {
+        Poison = { r = 0.0, g = 0.6, b = 0.0 },
+        Magic = { r = 0.2, g = 0.6, b = 1.0 },
+    }
+
+    local mockDurObj = { _isDurationObj = true }
+    local soloAuraState = {
+        combatBuffs = {
+            {
+                auraInstanceID = 101,
+                icon = create_secret_value("RejuvIcon", 136081),
+                duration = create_secret_value("SecretDur"),
+                expirationTime = create_secret_value("SecretExp"),
+                applications = create_secret_value("SecretApps"),
+            },
+        },
+        dispellableDebuffs = {
+            {
+                auraInstanceID = 201,
+                icon = 132108,
+                dispelName = "Poison",
+                duration = 15,
+                expirationTime = 100,
+                applications = 2,
+            },
+        },
+        allDebuffs = {
+            {
+                auraInstanceID = 201,
+                icon = 132108,
+                dispelName = "Poison",
+                duration = 15,
+                expirationTime = 100,
+                applications = 2,
+            },
+            {
+                auraInstanceID = 202,
+                icon = 132090,
+                dispelName = create_secret_value("SecretDispel"),
+                duration = create_secret_value("SecretDebuffDur"),
+                expirationTime = create_secret_value("SecretDebuffExp"),
+                applications = 1,
+            },
+        },
+    }
+
+    _G.C_UnitAuras.GetUnitAuras = function(unit, filter)
+        if unit ~= "player" then return {} end
+        if filter == "HELPFUL|PLAYER|RAID_IN_COMBAT" or filter == "HELPFUL|RAID_IN_COMBAT" then
+            return soloAuraState.combatBuffs
+        elseif filter == "HARMFUL|RAID_PLAYER_DISPELLABLE" then
+            return soloAuraState.dispellableDebuffs
+        elseif filter == "HARMFUL" then
+            return soloAuraState.allDebuffs
+        end
+        return {}
+    end
+    _G.C_UnitAuras.GetAuraDuration = function(unit, instanceID)
+        if unit == "player" and instanceID == 101 then return mockDurObj end
+        return nil
+    end
+    _G.C_UnitAuras.GetAuraApplicationDisplayCount = function(unit, instanceID, minDisplay)
+        if instanceID == 201 then return "2" end
+        return ""
+    end
+
+    mockState.inCombat = true
+    mainEventFrame:FireEvent("UNIT_AURA", "player")
+    flush_timers()
+
+    -- Rejuvenation HoT shows in bottom-right slot 1 with secret icon & DurationObject cooldown
+    assert_true(soloFrame.buffFrames[1]:IsShown(), "Rejuvenation HoT must show in bottom-right slot 1")
+    assert_eq(soloFrame.buffFrames[1].cooldown._cooldownDurationObj, mockDurObj,
+        "HoT cooldown uses SetCooldownFromDurationObject in combat")
+    assert_true(soloFrame.buffFrames[1].cooldown:IsShown(), "HoT cooldown spiral shown")
+    assert_true(not soloFrame.buffFrames[2]:IsShown(), "Unused buff slot 2 hidden")
+
+    -- Dispellable Poison debuff prioritized into slot 1 with green Poison border + stack count "2"
+    assert_true(soloFrame.debuffFrames[1]:IsShown(), "Dispellable debuff shows in bottom-left slot 1")
+    assert_eq(soloFrame.debuffFrames[1].border._colorTexture[2], 0.6, "Poison debuff border colored green")
+    assert_eq(soloFrame.debuffFrames[1].count:GetText(), "2", "Debuff stack count displays 2")
+
+    -- Second debuff (deduplicated from dispellable list, with secret dispelName) shows in slot 2 with red fallback border
+    assert_true(soloFrame.debuffFrames[2]:IsShown(), "Second debuff shows in bottom-left slot 2")
+    assert_eq(soloFrame.debuffFrames[2].border._colorTexture[1], 0.8, "Secret dispelName safely falls back to red border")
+    assert_true(not soloFrame.debuffFrames[3]:IsShown(), "Unused debuff slot 3 hidden")
+
+    -- Clearing auras hides all icons cleanly
+    soloAuraState.combatBuffs = {}
+    soloAuraState.dispellableDebuffs = {}
+    soloAuraState.allDebuffs = {}
+    mainEventFrame:FireEvent("UNIT_AURA", "player")
+    flush_timers()
+
+    assert_true(not soloFrame.buffFrames[1]:IsShown(), "Buff slot 1 hides when Rejuvenation fades")
+    assert_true(not soloFrame.debuffFrames[1]:IsShown(), "Debuff slot 1 hides when debuffs fade")
+
+    -- Restore mocks
+    mockState.inCombat = false
+    _G.C_UnitAuras.GetUnitAuras = origGetUnitAuras
+    _G.C_UnitAuras.GetAuraDuration = origGetAuraDuration
+    _G.C_UnitAuras.GetAuraApplicationDisplayCount = origGetAuraApps
+    _G.DebuffTypeColor = nil
+end)
+
+run_test("20. Solo HoT Persists in Combat When RAID_IN_COMBAT Returns Empty (Long Buffs Filtered)", function()
+    local origGetUnitAuras = _G.C_UnitAuras.GetUnitAuras
+    local origGetAuraDuration = _G.C_UnitAuras.GetAuraDuration
+    local durObjRejuv = { _name = "rejuv" }
+    local durObjRegrowth = { _name = "regrowth" }
+
+    -- Out of combat: Mark of the Wild (30m) + Rejuvenation (12s); RAID_IN_COMBAT returns empty
+    local playerBuffs = {
+        { auraInstanceID = 301, icon = 136078, duration = 1800, expirationTime = 2000 }, -- Mark of the Wild
+        { auraInstanceID = 302, icon = 136081, duration = 12, expirationTime = 212 },    -- Rejuvenation
+    }
+    _G.C_UnitAuras.GetUnitAuras = function(unit, filter)
+        if unit ~= "player" then return {} end
+        if filter == "HELPFUL|PLAYER|RAID_IN_COMBAT" or filter == "HELPFUL|RAID_IN_COMBAT" then
+            return {}
+        elseif filter == "HELPFUL|PLAYER|RAID" or filter == "HELPFUL|PLAYER" then
+            return playerBuffs
+        end
+        return {}
+    end
+    _G.C_UnitAuras.GetAuraDuration = function(unit, instanceID)
+        if instanceID == 302 then return durObjRejuv end
+        if instanceID == 303 then return durObjRegrowth end
+        return nil
+    end
+
+    mockState.inCombat = false
+    mainEventFrame:FireEvent("UNIT_AURA", "player")
+    flush_timers()
+
+    assert_true(soloFrame.buffFrames[1]:IsShown(), "Out of combat: Rejuvenation shows in slot 1")
+    assert_eq(soloFrame.buffFrames[1]._auraInstanceID, 302, "Out of combat: slot 1 is Rejuvenation, not Mark of the Wild")
+    assert_true(not soloFrame.buffFrames[2]:IsShown(), "Out of combat: Mark of the Wild (30m) is excluded")
+
+    -- Enter combat: durations become secret values, and Regrowth (303) is cast in combat
+    mockState.inCombat = true
+    playerBuffs = {
+        { auraInstanceID = 301, icon = create_secret_value("MotWIcon", 136078), duration = create_secret_value("MotWDur") },
+        { auraInstanceID = 302, icon = create_secret_value("RejuvIcon", 136081), duration = create_secret_value("RejuvDur") },
+        { auraInstanceID = 303, icon = create_secret_value("RegrowthIcon", 136085), duration = create_secret_value("RegrowthDur") },
+    }
+    mainEventFrame:FireEvent("UNIT_AURA", "player")
+    flush_timers()
+
+    assert_true(soloFrame.buffFrames[1]:IsShown(), "In combat: Rejuvenation MUST stay visible in slot 1")
+    assert_eq(soloFrame.buffFrames[1]._auraInstanceID, 302, "In combat: slot 1 is Rejuvenation")
+    assert_eq(soloFrame.buffFrames[1].cooldown._cooldownDurationObj, durObjRejuv, "In combat: Rejuvenation keeps DurationObject sweep")
+    assert_true(soloFrame.buffFrames[2]:IsShown(), "In combat: freshly cast Regrowth shows in slot 2")
+    assert_eq(soloFrame.buffFrames[2]._auraInstanceID, 303, "In combat: slot 2 is Regrowth")
+    assert_true(not soloFrame.buffFrames[3]:IsShown(), "In combat: pre-combat Mark of the Wild stays filtered out")
+
+    -- Restore mocks
+    mockState.inCombat = false
+    _G.C_UnitAuras.GetUnitAuras = origGetUnitAuras
+    _G.C_UnitAuras.GetAuraDuration = origGetAuraDuration
 end)
 
 test_print("=================================================================")

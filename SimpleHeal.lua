@@ -1273,159 +1273,780 @@ end
                                                                                                                                                                                             end
                                                                                                                                                                                             end
 
-                                                                                                                                                                                            -- ---------------------------------------------------------
-                                                                                                                                                                                            -- Frame Creation
-                                                                                                                                                                                            -- ---------------------------------------------------------
-                                                                                                                                                                                            soloFrame = CreateFrame("Button", "SimpleHealSoloFrame", UIParent, "SecureUnitButtonTemplate")
-                                                                                                                                                                                            soloFrame:SetSize(120, 38)
-                                                                                                                                                                                            soloFrame:SetPoint("CENTER", UIParent, "CENTER", -300, 0)
-                                                                                                                                                                                            soloFrame:SetAttribute("unit", "player")
-                                                                                                                                                                                            SetupToggleDragging(soloFrame)
+-- ---------------------------------------------------------
+-- Frame Creation
+-- ---------------------------------------------------------
+local SOLO_MAX_BUFFS = 3
+local SOLO_MAX_DEBUFFS = 3
+local SOLO_AURA_ICON_SIZE = 13
+local SOLO_AURA_ICON_SPACING = 2
 
-                                                                                                                                                                                            soloFrame.bg = soloFrame:CreateTexture(nil, "BACKGROUND")
-                                                                                                                                                                                            soloFrame.bg:SetAllPoints()
-                                                                                                                                                                                            soloFrame.bg:SetColorTexture(0.05, 0.05, 0.05, 0.85)
+local function StyleBarText(fs)
+    if not fs then return end
+    if fs.SetTextColor then fs:SetTextColor(1, 1, 1, 1) end
+    if fs.SetShadowColor then fs:SetShadowColor(0, 0, 0, 1) end
+    if fs.SetShadowOffset then fs:SetShadowOffset(1, -1) end
+end
 
-                                                                                                                                                                                            soloFrame.moveOverlay = soloFrame:CreateTexture(nil, "OVERLAY")
-                                                                                                                                                                                            soloFrame.moveOverlay:SetAllPoints()
-                                                                                                                                                                                            soloFrame.moveOverlay:SetColorTexture(0.0, 1.0, 0.0, 0.35)
-                                                                                                                                                                                            soloFrame.moveOverlay:Hide()
+local function CreateSoloAuraIcon(parent, index, isHarmful)
+    local btn = CreateFrame("Frame", nil, parent)
+    btn:SetSize(SOLO_AURA_ICON_SIZE, SOLO_AURA_ICON_SIZE)
+    btn:SetFrameLevel((parent:GetFrameLevel() or 1) + 2)
 
-                                                                                                                                                                                            soloFrame.moveText = soloFrame:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-                                                                                                                                                                                            soloFrame.moveText:SetPoint("CENTER", soloFrame, "CENTER", 0, 0)
-                                                                                                                                                                                            soloFrame.moveText:SetText("|cFF00FF00[DRAG ME]|r")
-                                                                                                                                                                                            soloFrame.moveText:Hide()
+    -- Allow hover tooltips while letting click-cast clicks pass straight through to soloFrame
+    if btn.SetMouseClickEnabled and btn.SetMouseMotionEnabled then
+        btn:SetMouseMotionEnabled(true)
+        btn:SetMouseClickEnabled(false)
+    else
+        btn:EnableMouse(false)
+    end
 
-                                                                                                                                                                                            soloFrame.healthBar = CreateFrame("StatusBar", nil, soloFrame)
-                                                                                                                                                                                            soloFrame.healthBar:SetSize(116, 26)
-                                                                                                                                                                                            soloFrame.healthBar:SetPoint("TOP", soloFrame, "TOP", 0, -2)
-                                                                                                                                                                                            soloFrame.healthBar:SetStatusBarTexture("Interface\\RaidFrame\\Raid-Bar-Hp-Fill")
-                                                                                                                                                                                            soloFrame.healthBar:SetStatusBarColor(0.1, 0.8, 0.2)
+    local offset = 2 + (index - 1) * (SOLO_AURA_ICON_SIZE + SOLO_AURA_ICON_SPACING)
+    if isHarmful then
+        btn:SetPoint("BOTTOMLEFT", parent, "BOTTOMLEFT", offset, 1)
+    else
+        btn:SetPoint("BOTTOMRIGHT", parent, "BOTTOMRIGHT", -offset, 1)
+    end
 
-                                                                                                                                                                                            soloFrame.manaBar = CreateFrame("StatusBar", nil, soloFrame)
-                                                                                                                                                                                            soloFrame.manaBar:SetSize(116, 5)
-                                                                                                                                                                                            soloFrame.manaBar:SetPoint("TOP", soloFrame.healthBar, "BOTTOM", 0, -1)
-                                                                                                                                                                                            soloFrame.manaBar:SetStatusBarTexture("Interface\\RaidFrame\\Raid-Bar-Resource-Fill")
-                                                                                                                                                                                            soloFrame.manaBar:SetStatusBarColor(0.0, 0.4, 0.9)
+    btn.border = btn:CreateTexture(nil, "BACKGROUND")
+    btn.border:SetAllPoints()
+    btn.border:SetColorTexture(0.0, 0.0, 0.0, 0.9)
 
-                                                                                                                                                                                            soloFrame.nameText = soloFrame.healthBar:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-                                                                                                                                                                                            soloFrame.nameText:SetPoint("TOP", soloFrame.healthBar, "TOP", 0, -2)
-                                                                                                                                                                                            soloFrame.nameText:SetText(UnitName("player") or "Player")
+    btn.icon = btn:CreateTexture(nil, "ARTWORK")
+    btn.icon:SetPoint("TOPLEFT", btn, "TOPLEFT", 1, -1)
+    btn.icon:SetPoint("BOTTOMRIGHT", btn, "BOTTOMRIGHT", -1, 1)
+    if btn.icon.SetTexCoord then
+        btn.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    end
 
-                                                                                                                                                                                            soloFrame.healthLeftText = soloFrame.healthBar:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall")
-                                                                                                                                                                                            soloFrame.healthLeftText:SetPoint("BOTTOMLEFT", soloFrame.healthBar, "BOTTOMLEFT", 4, 2)
+    btn.cooldown = CreateFrame("Cooldown", nil, btn, "CooldownFrameTemplate")
+    btn.cooldown:SetPoint("TOPLEFT", btn, "TOPLEFT", 1, -1)
+    btn.cooldown:SetPoint("BOTTOMRIGHT", btn, "BOTTOMRIGHT", -1, 1)
+    if btn.cooldown.SetDrawEdge then btn.cooldown:SetDrawEdge(false) end
+    if btn.cooldown.SetHideCountdownNumbers then btn.cooldown:SetHideCountdownNumbers(true) end
+    if btn.cooldown.SetReverse then btn.cooldown:SetReverse(true) end
+    btn.cooldown:Hide()
 
-                                                                                                                                                                                            soloFrame.healthRightText = soloFrame.healthBar:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall")
-                                                                                                                                                                                            soloFrame.healthRightText:SetPoint("BOTTOMRIGHT", soloFrame.healthBar, "BOTTOMRIGHT", -4, 2)
+    btn.count = btn:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall")
+    btn.count:SetPoint("BOTTOMRIGHT", btn, "BOTTOMRIGHT", 1, -1)
+    StyleBarText(btn.count)
 
-                                                                                                                                                                                            soloFrame.manaLeftText = soloFrame.manaBar:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall")
-                                                                                                                                                                                            soloFrame.manaLeftText:SetPoint("LEFT", soloFrame.manaBar, "LEFT", 4, 0)
+    btn._isHarmful = isHarmful
+    btn:SetScript("OnEnter", function(self)
+        if not GameTooltip or not self._auraInstanceID then return end
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        if self._isHarmful and GameTooltip.SetUnitDebuffByAuraInstanceID then
+            pcall(GameTooltip.SetUnitDebuffByAuraInstanceID, GameTooltip, "player", self._auraInstanceID)
+        elseif not self._isHarmful and GameTooltip.SetUnitBuffByAuraInstanceID then
+            pcall(GameTooltip.SetUnitBuffByAuraInstanceID, GameTooltip, "player", self._auraInstanceID)
+        elseif GameTooltip.SetUnitAuraByAuraInstanceID then
+            pcall(GameTooltip.SetUnitAuraByAuraInstanceID, GameTooltip, "player", self._auraInstanceID)
+        end
+        GameTooltip:Show()
+    end)
+    btn:SetScript("OnLeave", function()
+        if GameTooltip then GameTooltip:Hide() end
+    end)
 
-                                                                                                                                                                                            soloFrame.manaRightText = soloFrame.manaBar:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall")
-                                                                                                                                                                                            soloFrame.manaRightText:SetPoint("RIGHT", soloFrame.manaBar, "RIGHT", -4, 0)
+    btn:Hide()
+    return btn
+end
 
-                                                                                                                                                                                            soloFrame:Hide()
+soloFrame = CreateFrame("Button", "SimpleHealSoloFrame", UIParent, "SecureUnitButtonTemplate")
+soloFrame:SetSize(132, 59)
+soloFrame:SetPoint("CENTER", UIParent, "CENTER", -300, 0)
+soloFrame:SetAttribute("unit", "player")
+SetupToggleDragging(soloFrame)
 
-                                                                                                                                                                                            petFrame = CreateFrame("Button", "SimpleHealPetFrame", UIParent, "SecureUnitButtonTemplate")
-                                                                                                                                                                                            petFrame:SetSize(120, 30)
-                                                                                                                                                                                            petFrame:SetPoint("TOP", soloFrame, "BOTTOM", 0, -6)
-                                                                                                                                                                                            petFrame:SetAttribute("unit", "pet")
-                                                                                                                                                                                            SetupToggleDragging(petFrame)
+soloFrame.bg = soloFrame:CreateTexture(nil, "BACKGROUND")
+soloFrame.bg:SetAllPoints()
+soloFrame.bg:SetColorTexture(0.05, 0.05, 0.05, 0.85)
 
-                                                                                                                                                                                            petFrame.bg = petFrame:CreateTexture(nil, "BACKGROUND")
-                                                                                                                                                                                            petFrame.bg:SetAllPoints()
-                                                                                                                                                                                            petFrame.bg:SetColorTexture(0.05, 0.05, 0.05, 0.85)
+soloFrame.moveOverlay = soloFrame:CreateTexture(nil, "OVERLAY")
+soloFrame.moveOverlay:SetAllPoints()
+soloFrame.moveOverlay:SetColorTexture(0.0, 1.0, 0.0, 0.35)
+soloFrame.moveOverlay:Hide()
 
-                                                                                                                                                                                            petFrame.moveOverlay = petFrame:CreateTexture(nil, "OVERLAY")
-                                                                                                                                                                                            petFrame.moveOverlay:SetAllPoints()
-                                                                                                                                                                                            petFrame.moveOverlay:SetColorTexture(0.0, 1.0, 0.0, 0.35)
-                                                                                                                                                                                            petFrame.moveOverlay:Hide()
+soloFrame.moveText = soloFrame:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+soloFrame.moveText:SetPoint("CENTER", soloFrame, "CENTER", 0, 0)
+soloFrame.moveText:SetText("|cFF00FF00[DRAG ME]|r")
+soloFrame.moveText:Hide()
 
-                                                                                                                                                                                            petFrame.nameText = petFrame:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-                                                                                                                                                                                            petFrame.nameText:SetPoint("TOP", petFrame, "TOP", 0, -2)
-                                                                                                                                                                                            petFrame.nameText:SetText("Pet")
+soloFrame.healthBar = CreateFrame("StatusBar", nil, soloFrame)
+soloFrame.healthBar:SetSize(128, 40)
+soloFrame.healthBar:SetPoint("TOP", soloFrame, "TOP", 0, -2)
+soloFrame.healthBar:SetStatusBarTexture("Interface\\RaidFrame\\Raid-Bar-Hp-Fill")
+soloFrame.healthBar:SetStatusBarColor(0.1, 0.8, 0.2)
 
-                                                                                                                                                                                            petFrame.healthBar = CreateFrame("StatusBar", nil, petFrame)
-                                                                                                                                                                                            petFrame.healthBar:SetSize(116, 18)
-                                                                                                                                                                                            petFrame.healthBar:SetPoint("TOP", petFrame, "TOP", 0, -10)
-                                                                                                                                                                                            petFrame.healthBar:SetStatusBarTexture("Interface\\RaidFrame\\Raid-Bar-Hp-Fill")
-                                                                                                                                                                                            petFrame.healthBar:SetStatusBarColor(0.2, 0.7, 0.9)
+soloFrame.manaBar = CreateFrame("StatusBar", nil, soloFrame)
+soloFrame.manaBar:SetSize(128, 14)
+soloFrame.manaBar:SetPoint("TOP", soloFrame.healthBar, "BOTTOM", 0, -1)
+soloFrame.manaBar:SetStatusBarTexture("Interface\\RaidFrame\\Raid-Bar-Resource-Fill")
+soloFrame.manaBar:SetStatusBarColor(0.0, 0.4, 0.9)
 
-                                                                                                                                                                                            petFrame.healthLeftText = petFrame.healthBar:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall")
-                                                                                                                                                                                            petFrame.healthLeftText:SetPoint("LEFT", petFrame.healthBar, "LEFT", 4, 0)
+soloFrame.nameText = soloFrame.healthBar:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+soloFrame.nameText:SetPoint("TOP", soloFrame.healthBar, "TOP", 0, -2)
+soloFrame.nameText:SetText(UnitName("player") or "Player")
+if soloFrame.nameText.SetShadowColor then soloFrame.nameText:SetShadowColor(0, 0, 0, 1) end
+if soloFrame.nameText.SetShadowOffset then soloFrame.nameText:SetShadowOffset(1, -1) end
 
-                                                                                                                                                                                            petFrame.healthRightText = petFrame.healthBar:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall")
-                                                                                                                                                                                            petFrame.healthRightText:SetPoint("RIGHT", petFrame.healthBar, "RIGHT", -4, 0)
+soloFrame.healthLeftText = soloFrame.healthBar:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall")
+soloFrame.healthLeftText:SetPoint("LEFT", soloFrame.healthBar, "LEFT", 4, 1)
+StyleBarText(soloFrame.healthLeftText)
 
-                                                                                                                                                                                            petFrame:Hide()
+soloFrame.healthRightText = soloFrame.healthBar:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall")
+soloFrame.healthRightText:SetPoint("RIGHT", soloFrame.healthBar, "RIGHT", -4, 1)
+StyleBarText(soloFrame.healthRightText)
 
-                                                                                                                                                                                            -- ---------------------------------------------------------
-                                                                                                                                                                                            -- Stat Updates
-                                                                                                                                                                                            -- ---------------------------------------------------------
-                                                                                                                                                                                            local function UpdateBarTextFromWidget(bar, leftText, rightText)
-                                                                                                                                                                                            if not bar or not leftText or not rightText then return end
-                                                                                                                                                                                                local ok, pct, missing, rawCur = pcall(function()
-                                                                                                                                                                                                local minV, maxV = bar:GetMinMaxValues()
-                                                                                                                                                                                                local curV = bar:GetValue()
-                                                                                                                                                                                                local c = tonumber(tostring(curV))
-                                                                                                                                                                                                local m = tonumber(tostring(maxV))
-                                                                                                                                                                                                if not c or not m or m == 0 then return nil end
-                                                                                                                                                                                                    return math.floor((c / m) * 100), math.floor(m - c), c
-                                                                                                                                                                                                    end)
+soloFrame.manaLeftText = soloFrame.manaBar:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall")
+soloFrame.manaLeftText:SetPoint("LEFT", soloFrame.manaBar, "LEFT", 4, 0)
+StyleBarText(soloFrame.manaLeftText)
 
-                                                                                                                                                                                                if ok and pct and missing then
-                                                                                                                                                                                                    leftText:SetText(pct .. "%")
-                                                                                                                                                                                                    if missing > 0 then rightText:SetText("(-" .. missing .. ") " .. rawCur)
-                                                                                                                                                                                                        else rightText:SetText("(0) " .. rawCur) end
-                                                                                                                                                                                                            else
-                                                                                                                                                                                                                leftText:SetText("")
-                                                                                                                                                                                                                rightText:SetText("")
-                                                                                                                                                                                                                end
-                                                                                                                                                                                                                end
+soloFrame.manaRightText = soloFrame.manaBar:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall")
+soloFrame.manaRightText:SetPoint("RIGHT", soloFrame.manaBar, "RIGHT", -4, 0)
+StyleBarText(soloFrame.manaRightText)
 
-                                                                                                                                                                                                                local function UpdateSoloFrameStats()
-                                                                                                                                                                                                                if soloFrame:IsShown() then
-                                                                                                                                                                                                                    soloFrame.nameText:SetText(UnitName("player") or "Player")
-                                                                                                                                                                                                                    local curHP, maxHP = UnitHealth("player"), UnitHealthMax("player")
-                                                                                                                                                                                                                    if curHP and maxHP then
-                                                                                                                                                                                                                        soloFrame.healthBar:SetMinMaxValues(0, maxHP)
-                                                                                                                                                                                                                        soloFrame.healthBar:SetValue(curHP)
-                                                                                                                                                                                                                        UpdateBarTextFromWidget(soloFrame.healthBar, soloFrame.healthLeftText, soloFrame.healthRightText)
-                                                                                                                                                                                                                        end
+soloFrame.buffFrames = {}
+for i = 1, SOLO_MAX_BUFFS do
+    soloFrame.buffFrames[i] = CreateSoloAuraIcon(soloFrame.healthBar, i, false)
+end
 
-                                                                                                                                                                                                                        local curPower, maxPower = UnitPower("player"), UnitPowerMax("player")
-                                                                                                                                                                                                                        if curPower and maxPower then
-                                                                                                                                                                                                                            soloFrame.manaBar:SetMinMaxValues(0, maxPower)
-                                                                                                                                                                                                                            soloFrame.manaBar:SetValue(curPower)
-                                                                                                                                                                                                                            UpdateBarTextFromWidget(soloFrame.manaBar, soloFrame.manaLeftText, soloFrame.manaRightText)
-                                                                                                                                                                                                                            end
-                                                                                                                                                                                                                            end
+soloFrame.debuffFrames = {}
+for i = 1, SOLO_MAX_DEBUFFS do
+    soloFrame.debuffFrames[i] = CreateSoloAuraIcon(soloFrame.healthBar, i, true)
+end
 
-                                                                                                                                                                                                                            if petFrame:IsShown() and UnitExists("pet") then
-                                                                                                                                                                                                                                petFrame.nameText:SetText(UnitName("pet") or "Pet")
-                                                                                                                                                                                                                                local curPetHP, maxPetHP = UnitHealth("pet"), UnitHealthMax("pet")
-                                                                                                                                                                                                                                if curPetHP and maxPetHP then
-                                                                                                                                                                                                                                    petFrame.healthBar:SetMinMaxValues(0, maxPetHP)
-                                                                                                                                                                                                                                    petFrame.healthBar:SetValue(curPetHP)
-                                                                                                                                                                                                                                    UpdateBarTextFromWidget(petFrame.healthBar, petFrame.healthLeftText, petFrame.healthRightText)
-                                                                                                                                                                                                                                    end
-                                                                                                                                                                                                                                    end
-                                                                                                                                                                                                                                    end
+soloFrame:Hide()
 
-                                                                                                                                                                                                                                    local soloStatsUpdatePending = false
-                                                                                                                                                                                                                                    local function RequestSoloStatsUpdate()
-                                                                                                                                                                                                                                        if soloStatsUpdatePending then return end
-                                                                                                                                                                                                                                        soloStatsUpdatePending = true
-                                                                                                                                                                                                                                        if C_Timer and C_Timer.After then
-                                                                                                                                                                                                                                            C_Timer.After(0, function()
-                                                                                                                                                                                                                                                soloStatsUpdatePending = false
-                                                                                                                                                                                                                                                UpdateSoloFrameStats()
-                                                                                                                                                                                                                                            end)
-                                                                                                                                                                                                                                        else
-                                                                                                                                                                                                                                            soloStatsUpdatePending = false
-                                                                                                                                                                                                                                            UpdateSoloFrameStats()
-                                                                                                                                                                                                                                        end
-                                                                                                                                                                                                                                    end
+petFrame = CreateFrame("Button", "SimpleHealPetFrame", UIParent, "SecureUnitButtonTemplate")
+petFrame:SetSize(132, 30)
+petFrame:SetPoint("TOP", soloFrame, "BOTTOM", 0, -6)
+petFrame:SetAttribute("unit", "pet")
+SetupToggleDragging(petFrame)
+
+petFrame.bg = petFrame:CreateTexture(nil, "BACKGROUND")
+petFrame.bg:SetAllPoints()
+petFrame.bg:SetColorTexture(0.05, 0.05, 0.05, 0.85)
+
+petFrame.moveOverlay = petFrame:CreateTexture(nil, "OVERLAY")
+petFrame.moveOverlay:SetAllPoints()
+petFrame.moveOverlay:SetColorTexture(0.0, 1.0, 0.0, 0.35)
+petFrame.moveOverlay:Hide()
+
+petFrame.nameText = petFrame:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+petFrame.nameText:SetPoint("TOP", petFrame, "TOP", 0, -2)
+petFrame.nameText:SetText("Pet")
+
+petFrame.healthBar = CreateFrame("StatusBar", nil, petFrame)
+petFrame.healthBar:SetSize(128, 18)
+petFrame.healthBar:SetPoint("TOP", petFrame, "TOP", 0, -10)
+petFrame.healthBar:SetStatusBarTexture("Interface\\RaidFrame\\Raid-Bar-Hp-Fill")
+petFrame.healthBar:SetStatusBarColor(0.2, 0.7, 0.9)
+
+petFrame.healthLeftText = petFrame.healthBar:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall")
+petFrame.healthLeftText:SetPoint("LEFT", petFrame.healthBar, "LEFT", 4, 0)
+StyleBarText(petFrame.healthLeftText)
+
+petFrame.healthRightText = petFrame.healthBar:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall")
+petFrame.healthRightText:SetPoint("RIGHT", petFrame.healthBar, "RIGHT", -4, 0)
+StyleBarText(petFrame.healthRightText)
+
+petFrame:Hide()
+
+-- ---------------------------------------------------------
+-- Stat Updates (WoW 12.0 Secret-Value Safe)
+-- ---------------------------------------------------------
+local function SetFontStringFormatted(fs, fmt, value)
+    if not fs or value == nil then return false end
+    if fs.SetFormattedText then
+        local ok = pcall(fs.SetFormattedText, fs, fmt, value)
+        if ok then return true end
+    end
+    return false
+end
+
+local function UpdateUnitBarText(unit, isPower, powerType, curVal, maxVal, leftText, rightText)
+    if not leftText or not rightText then return end
+
+    -- 1. Percentage on the left (WoW 12.0 secret-safe percent API first, numeric fallback second)
+    local pctSet = false
+    local scaleCurve = CurveConstants and CurveConstants.ScaleTo100
+    if not isPower and UnitHealthPercent then
+        local ok, pct
+        if scaleCurve ~= nil then
+            ok, pct = pcall(UnitHealthPercent, unit, false, scaleCurve)
+            if not ok then ok, pct = pcall(UnitHealthPercent, unit, true, scaleCurve) end
+        else
+            ok, pct = pcall(UnitHealthPercent, unit, false)
+        end
+        if ok and pct ~= nil then
+            if scaleCurve ~= nil then
+                pctSet = SetFontStringFormatted(leftText, "%.0f%%", pct)
+            elseif not (issecretvalue and issecretvalue(pct)) and type(pct) == "number" then
+                local scaled = pct <= 1 and (pct * 100) or pct
+                leftText:SetText(math.floor(scaled + 0.5) .. "%")
+                pctSet = true
+            end
+        end
+    elseif isPower and UnitPowerPercent then
+        local ok, pct
+        if scaleCurve ~= nil then
+            ok, pct = pcall(UnitPowerPercent, unit, powerType, false, scaleCurve)
+            if not ok then ok, pct = pcall(UnitPowerPercent, unit, powerType, scaleCurve) end
+        else
+            ok, pct = pcall(UnitPowerPercent, unit, powerType, false)
+        end
+        if ok and pct ~= nil then
+            if scaleCurve ~= nil then
+                pctSet = SetFontStringFormatted(leftText, "%.0f%%", pct)
+            elseif not (issecretvalue and issecretvalue(pct)) and type(pct) == "number" then
+                local scaled = pct <= 1 and (pct * 100) or pct
+                leftText:SetText(math.floor(scaled + 0.5) .. "%")
+                pctSet = true
+            end
+        end
+    end
+
+    if not pctSet then
+        local isSecret = issecretvalue and ((curVal ~= nil and issecretvalue(curVal)) or (maxVal ~= nil and issecretvalue(maxVal)))
+        if not isSecret and type(curVal) == "number" and type(maxVal) == "number" and maxVal > 0 then
+            leftText:SetText(math.floor((curVal / maxVal) * 100 + 0.5) .. "%")
+            pctSet = true
+        end
+    end
+    if not pctSet then
+        leftText:SetText("")
+    end
+
+    -- 2. Current value on the right (C-side FontString sink accepts WoW 12.0 secret values directly)
+    local curSet = false
+    if curVal ~= nil then
+        curSet = SetFontStringFormatted(rightText, "%.0f", curVal)
+        if not curSet then
+            local ok = pcall(rightText.SetText, rightText, curVal)
+            if ok then curSet = true end
+        end
+    end
+    if not curSet then
+        rightText:SetText("")
+    end
+end
+
+local function UpdateSoloFrameStats()
+    if soloFrame:IsShown() then
+        soloFrame.nameText:SetText(UnitName("player") or "Player")
+        local curHP, maxHP = UnitHealth("player"), UnitHealthMax("player")
+        if curHP ~= nil and maxHP ~= nil then
+            soloFrame.healthBar:SetMinMaxValues(0, maxHP)
+            soloFrame.healthBar:SetValue(curHP)
+            UpdateUnitBarText("player", false, nil, curHP, maxHP, soloFrame.healthLeftText, soloFrame.healthRightText)
+        end
+
+        local powerType, powerToken
+        if UnitPowerType then
+            powerType, powerToken = UnitPowerType("player")
+        end
+        local powerColor = PowerBarColor and (PowerBarColor[powerToken] or PowerBarColor[powerType])
+        if powerColor then
+            soloFrame.manaBar:SetStatusBarColor(powerColor.r, powerColor.g, powerColor.b)
+        else
+            soloFrame.manaBar:SetStatusBarColor(0.0, 0.4, 0.9)
+        end
+
+        local curPower, maxPower = UnitPower("player", powerType), UnitPowerMax("player", powerType)
+        if curPower ~= nil and maxPower ~= nil then
+            soloFrame.manaBar:SetMinMaxValues(0, maxPower)
+            soloFrame.manaBar:SetValue(curPower)
+            UpdateUnitBarText("player", true, powerType, curPower, maxPower, soloFrame.manaLeftText, soloFrame.manaRightText)
+        end
+    end
+
+    if petFrame:IsShown() and UnitExists("pet") then
+        petFrame.nameText:SetText(UnitName("pet") or "Pet")
+        local curPetHP, maxPetHP = UnitHealth("pet"), UnitHealthMax("pet")
+        if curPetHP ~= nil and maxPetHP ~= nil then
+            petFrame.healthBar:SetMinMaxValues(0, maxPetHP)
+            petFrame.healthBar:SetValue(curPetHP)
+            UpdateUnitBarText("pet", false, nil, curPetHP, maxPetHP, petFrame.healthLeftText, petFrame.healthRightText)
+        end
+    end
+end
+
+local soloStatsUpdatePending = false
+local function RequestSoloStatsUpdate()
+    if soloStatsUpdatePending then return end
+    soloStatsUpdatePending = true
+    if C_Timer and C_Timer.After then
+        C_Timer.After(0, function()
+            soloStatsUpdatePending = false
+            UpdateSoloFrameStats()
+        end)
+    else
+        soloStatsUpdatePending = false
+        UpdateSoloFrameStats()
+    end
+end
+
+-- ---------------------------------------------------------
+-- Solo Frame Aura Icons (Raid-Frame Style HoTs & Debuffs)
+-- ---------------------------------------------------------
+local function QueryUnitAurasByFilter(unit, filter)
+    if C_UnitAuras and C_UnitAuras.GetUnitAuras then
+        local ok, list = pcall(C_UnitAuras.GetUnitAuras, unit, filter)
+        if ok and type(list) == "table" then
+            return true, list
+        end
+        return false, nil
+    end
+
+    if C_UnitAuras and C_UnitAuras.GetAuraDataByIndex then
+        local results = {}
+        local emptyCount = 0
+        for i = 1, 40 do
+            local ok, aura = pcall(C_UnitAuras.GetAuraDataByIndex, unit, i, filter)
+            if ok then
+                if aura then
+                    emptyCount = 0
+                    results[#results + 1] = aura
+                else
+                    emptyCount = emptyCount + 1
+                    if emptyCount >= 3 then break end
+                end
+            else
+                emptyCount = 0
+            end
+        end
+        return true, results
+    end
+
+    return false, nil
+end
+
+-- Tracks auraInstanceIDs of long/permanent buffs (>120s or no duration, e.g., Mark of the Wild,
+-- Thorns, Forms) observed out of combat so the in-combat fallback never shows them in HoT slots.
+local soloLongBuffInstanceIDs = {}
+
+local function RecordKnownLongBuffs(unit)
+    if InCombatLockdown() then return end
+    local ok, list = QueryUnitAurasByFilter(unit, "HELPFUL|PLAYER")
+    if not ok or not list then return end
+    local updated = {}
+    for _, aura in ipairs(list) do
+        if aura then
+            local instId = aura.auraInstanceID
+            local isSecretId = issecretvalue and instId ~= nil and issecretvalue(instId)
+            if instId ~= nil and not isSecretId then
+                local dur = aura.duration
+                local isSecretDur = issecretvalue and dur ~= nil and issecretvalue(dur)
+                if not isSecretDur and (type(dur) ~= "number" or dur <= 0 or dur > 120) then
+                    updated[instId] = true
+                end
+            end
+        end
+    end
+    soloLongBuffInstanceIDs = updated
+end
+
+local function AppendUniqueAuras(dest, seen, source, maxCount, extraFlag, shortDurationOnly)
+    if not source then return end
+    for _, aura in ipairs(source) do
+        if #dest >= maxCount then break end
+        if aura and aura.icon ~= nil then
+            local instId = aura.auraInstanceID
+            local isSecretId = issecretvalue and instId ~= nil and issecretvalue(instId)
+            local key = (instId ~= nil and not isSecretId) and instId or nil
+
+            local keep = true
+            if shortDurationOnly then
+                if key and soloLongBuffInstanceIDs[key] then
+                    keep = false
+                else
+                    local dur = aura.duration
+                    local isSecretDur = issecretvalue and dur ~= nil and issecretvalue(dur)
+                    if not isSecretDur and (type(dur) ~= "number" or dur <= 0 or dur > 120) then
+                        keep = false
+                    end
+                    -- If isSecretDur is true (secret combat aura not in soloLongBuffInstanceIDs),
+                    -- keep it so active combat HoTs (Rejuvenation, Regrowth, etc.) remain visible.
+                end
+            end
+
+            if keep then
+                if not key or not seen[key] then
+                    if key then seen[key] = true end
+                    dest[#dest + 1] = { aura = aura, isDispellable = extraFlag == true }
+                end
+            end
+        end
+    end
+end
+
+local function CollectSoloBuffs(unit, maxCount)
+    RecordKnownLongBuffs(unit)
+    local results, seen = {}, {}
+
+    local okPlayerCombat, playerCombat = QueryUnitAurasByFilter(unit, "HELPFUL|PLAYER|RAID_IN_COMBAT")
+    if okPlayerCombat then
+        AppendUniqueAuras(results, seen, playerCombat, maxCount, false, false)
+    end
+
+    if #results < maxCount then
+        local okAnyCombat, anyCombat = QueryUnitAurasByFilter(unit, "HELPFUL|RAID_IN_COMBAT")
+        if okAnyCombat then
+            AppendUniqueAuras(results, seen, anyCombat, maxCount, false, false)
+        end
+    end
+
+    -- Fallback when RAID_IN_COMBAT is unsupported or returns empty (e.g., Classic/Forever HoTs):
+    -- query HELPFUL|PLAYER|RAID then HELPFUL|PLAYER both out of combat and in combat, excluding
+    -- known long/permanent buffs (>120s or 0 duration) while preserving secret combat HoTs.
+    if #results == 0 then
+        local okRaid, raidBuffs = QueryUnitAurasByFilter(unit, "HELPFUL|PLAYER|RAID")
+        if okRaid then
+            AppendUniqueAuras(results, seen, raidBuffs, maxCount, false, true)
+        end
+        if #results == 0 then
+            local okPlayer, playerBuffs = QueryUnitAurasByFilter(unit, "HELPFUL|PLAYER")
+            if okPlayer then
+                AppendUniqueAuras(results, seen, playerBuffs, maxCount, false, true)
+            end
+        end
+    end
+
+    return results
+end
+
+local function CollectSoloDebuffs(unit, maxCount)
+    local results, seen = {}, {}
+
+    local okDisp, dispellable = QueryUnitAurasByFilter(unit, "HARMFUL|RAID_PLAYER_DISPELLABLE")
+    if okDisp then
+        AppendUniqueAuras(results, seen, dispellable, maxCount, true, false)
+    end
+
+    if #results < maxCount then
+        local okHarm, harmful = QueryUnitAurasByFilter(unit, "HARMFUL")
+        if okHarm then
+            AppendUniqueAuras(results, seen, harmful, maxCount, false, false)
+        end
+    end
+
+    return results
+end
+
+local function ApplyAuraToSoloIcon(btn, unit, entry, isHarmful)
+    if not btn then return end
+    if not entry or not entry.aura then
+        btn._auraInstanceID = nil
+        if btn.cooldown then btn.cooldown:Hide() end
+        if btn.count then btn.count:SetText("") end
+        btn:Hide()
+        return
+    end
+
+    local aura = entry.aura
+    btn._auraInstanceID = aura.auraInstanceID
+    btn._isHarmful = isHarmful
+
+    pcall(btn.icon.SetTexture, btn.icon, aura.icon)
+
+    if isHarmful then
+        local r, g, b = 0.8, 0.0, 0.0
+        local dName = aura.dispelName
+        if dName ~= nil and not (issecretvalue and issecretvalue(dName)) and DebuffTypeColor and DebuffTypeColor[dName] then
+            local c = DebuffTypeColor[dName]
+            r, g, b = c.r, c.g, c.b
+        elseif entry.isDispellable then
+            r, g, b = 0.2, 0.6, 1.0
+        end
+        btn.border:SetColorTexture(r, g, b, 1.0)
+    else
+        btn.border:SetColorTexture(0.0, 0.0, 0.0, 0.9)
+    end
+
+    -- Cooldown sweep (WoW 12.0 DurationObject first, numeric fallback second)
+    local cooldownSet = false
+    if btn.cooldown and aura.auraInstanceID ~= nil and C_UnitAuras and C_UnitAuras.GetAuraDuration and btn.cooldown.SetCooldownFromDurationObject then
+        local ok, durObj = pcall(C_UnitAuras.GetAuraDuration, unit, aura.auraInstanceID)
+        if ok and durObj then
+            local setOk = pcall(btn.cooldown.SetCooldownFromDurationObject, btn.cooldown, durObj)
+            if setOk then
+                btn.cooldown:Show()
+                cooldownSet = true
+            end
+        end
+    end
+    if not cooldownSet and btn.cooldown then
+        local dur, exp = aura.duration, aura.expirationTime
+        local isSecretDur = issecretvalue and ((dur ~= nil and issecretvalue(dur)) or (exp ~= nil and issecretvalue(exp)))
+        if not isSecretDur and type(dur) == "number" and dur > 0 and type(exp) == "number" and exp > 0 and btn.cooldown.SetCooldown then
+            btn.cooldown:SetCooldown(exp - dur, dur)
+            btn.cooldown:Show()
+        else
+            btn.cooldown:Hide()
+        end
+    end
+
+    -- Stack count (WoW 12.0 secret-safe display count first, numeric fallback second)
+    local countSet = false
+    if btn.count and aura.auraInstanceID ~= nil and C_UnitAuras and C_UnitAuras.GetAuraApplicationDisplayCount then
+        local ok, displayCount = pcall(C_UnitAuras.GetAuraApplicationDisplayCount, unit, aura.auraInstanceID, 2)
+        if ok and displayCount ~= nil then
+            pcall(btn.count.SetText, btn.count, displayCount)
+            countSet = true
+        end
+    end
+    if not countSet and btn.count then
+        local apps = aura.applications
+        if apps ~= nil and not (issecretvalue and issecretvalue(apps)) and type(apps) == "number" and apps > 1 then
+            btn.count:SetText(tostring(apps))
+        else
+            btn.count:SetText("")
+        end
+    end
+
+    btn:Show()
+end
+
+local soloNativeAuraContainersReady = false
+
+local function CreateNativeAuraButtonInitializer(isHarmful)
+    return function(button)
+        if not button then return end
+
+        pcall(button.SetSize, button, SOLO_AURA_ICON_SIZE, SOLO_AURA_ICON_SIZE)
+
+        -- Allow hover tooltips while letting click-cast clicks pass straight through to soloFrame
+        if button.SetMouseClickEnabled and button.SetMouseMotionEnabled then
+            pcall(button.SetMouseMotionEnabled, button, true)
+            pcall(button.SetMouseClickEnabled, button, false)
+        elseif button.EnableMouse then
+            pcall(button.EnableMouse, button, false)
+        end
+
+        local border = button:CreateTexture(nil, "BACKGROUND")
+        border:SetAllPoints()
+        if isHarmful then
+            border:SetColorTexture(0.8, 0.0, 0.0, 1.0)
+            if button.AddDispelTypeTexture then
+                pcall(button.AddDispelTypeTexture, button, border)
+            end
+        else
+            border:SetColorTexture(0.0, 0.0, 0.0, 0.9)
+        end
+
+        local icon = button:CreateTexture(nil, "ARTWORK")
+        icon:SetPoint("TOPLEFT", button, "TOPLEFT", 1, -1)
+        icon:SetPoint("BOTTOMRIGHT", button, "BOTTOMRIGHT", -1, 1)
+        if icon.SetTexCoord then
+            icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+        end
+        if button.SetIcon then
+            pcall(button.SetIcon, button, icon)
+        end
+
+        local cd = CreateFrame("Cooldown", nil, button, "CooldownFrameTemplate")
+        cd:SetPoint("TOPLEFT", button, "TOPLEFT", 1, -1)
+        cd:SetPoint("BOTTOMRIGHT", button, "BOTTOMRIGHT", -1, 1)
+        if cd.SetDrawEdge then pcall(cd.SetDrawEdge, cd, false) end
+        if cd.SetHideCountdownNumbers then pcall(cd.SetHideCountdownNumbers, cd, true) end
+        if cd.SetReverse then pcall(cd.SetReverse, cd, true) end
+        if button.SetDurationCooldown then
+            pcall(button.SetDurationCooldown, button, cd)
+        end
+
+        local count = button:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall")
+        count:SetPoint("BOTTOMRIGHT", button, "BOTTOMRIGHT", 1, -1)
+        StyleBarText(count)
+        if button.SetApplicationCount then
+            pcall(button.SetApplicationCount, button, count)
+        elseif button.SetCount then
+            pcall(button.SetCount, button, count)
+        end
+    end
+end
+
+local function CreateNativeAuraContainer(parent, name, isHarmful)
+    local templates = { "CustomAuraContainerTemplate", "AuraContainerTemplate" }
+    local container, usedTemplate, lastErr
+    for _, tmpl in ipairs(templates) do
+        local ok, f = pcall(CreateFrame, "AuraContainer", name, parent, tmpl)
+        if ok and f then
+            container, usedTemplate = f, tmpl
+            break
+        else
+            lastErr = tostring(f)
+        end
+    end
+    if not container then
+        local ok, f = pcall(CreateFrame, "AuraContainer", name, parent)
+        if ok and f then
+            container, usedTemplate = f, "none"
+        else
+            return nil, "CreateFrame(AuraContainer) failed: " .. tostring(f) .. " / " .. tostring(lastErr)
+        end
+    end
+
+    if not container.SetUnit or not container.AddAuraGroup then
+        pcall(container.Hide, container)
+        return nil, "AuraContainer(tmpl=" .. tostring(usedTemplate) .. ") missing SetUnit/AddAuraGroup"
+    end
+
+    local containerW = (SOLO_AURA_ICON_SIZE + SOLO_AURA_ICON_SPACING) * SOLO_MAX_BUFFS + 4
+    local containerH = SOLO_AURA_ICON_SIZE + 2
+    container:SetSize(containerW, containerH)
+    container:SetFrameLevel((parent:GetFrameLevel() or 1) + 2)
+    if isHarmful then
+        container:SetPoint("BOTTOMLEFT", parent, "BOTTOMLEFT", 2, 1)
+    else
+        container:SetPoint("BOTTOMRIGHT", parent, "BOTTOMRIGHT", -2, 1)
+    end
+
+    local okUnit, unitErr = pcall(container.SetUnit, container, "player")
+    if not okUnit then
+        pcall(container.Hide, container)
+        return nil, "SetUnit failed: " .. tostring(unitErr)
+    end
+
+    local errs = {}
+    local function tryCall(tag, fn, ...)
+        if not fn then return false end
+        local ok, err = pcall(fn, container, ...)
+        if not ok then errs[#errs + 1] = tag .. "=" .. tostring(err) end
+        return ok
+    end
+
+    tryCall("anchor", container.SetFlowLayoutAnchorPoint, isHarmful and "BOTTOMLEFT" or "BOTTOMRIGHT")
+    tryCall("axis", container.SetFlowLayoutAxis, (AnchorUtil and AnchorUtil.FlowLayoutAxis and AnchorUtil.FlowLayoutAxis.Horizontal) or 0)
+    tryCall("dir", container.SetFlowLayoutGrowthDirection, isHarmful and 1 or -1, 1)
+    tryCall("maxLine", container.SetFlowLayoutMaximumLineSize, containerW)
+    if container.SetFlowLayoutPadding then
+        local okPad = pcall(container.SetFlowLayoutPadding, container, SOLO_AURA_ICON_SPACING, SOLO_AURA_ICON_SPACING)
+        if not okPad then
+            tryCall("pad4", container.SetFlowLayoutPadding, SOLO_AURA_ICON_SPACING, SOLO_AURA_ICON_SPACING, 0, 0)
+        end
+    end
+
+    local initFn = CreateNativeAuraButtonInitializer(isHarmful)
+    local function addGroup(key, filter, maxCount, candidateFilters)
+        local opts = {
+            maxFrameCount = maxCount,
+            initializeFrame = initFn,
+        }
+        if candidateFilters then
+            opts.candidateFilters = candidateFilters
+        end
+        if AuraContainerSortMethod and AuraContainerSortMethod.ExpirationOnly then
+            opts.sortMethod = AuraContainerSortMethod.ExpirationOnly
+        end
+        if AuraContainerSortDirection and AuraContainerSortDirection.Normal then
+            opts.sortDirection = AuraContainerSortDirection.Normal
+        end
+        local ok, err = pcall(container.AddAuraGroup, container, key, filter, opts)
+        if not ok then
+            local firstErr = tostring(err)
+            ok, err = pcall(container.AddAuraGroup, container, key, filter, {
+                maxFrameCount = maxCount,
+                initializeFrame = initFn,
+            })
+            if not ok then
+                return false, "1st=" .. firstErr .. " 2nd=" .. tostring(err)
+            end
+            errs[#errs + 1] = key .. "_retry(" .. firstErr .. ")"
+        end
+        tryCall(key .. "_flt", container.SetAuraGroupFilterString, key, filter)
+        tryCall(key .. "_max", container.SetAuraGroupMaxFrameCount, key, maxCount)
+        if candidateFilters and container.SetAuraGroupCandidateFilters then
+            tryCall(key .. "_cf", container.SetAuraGroupCandidateFilters, key, candidateFilters)
+        end
+        tryCall(key .. "_lay", container.SetAuraGroupLayout, key, {
+            elementWidth = SOLO_AURA_ICON_SIZE,
+            elementHeight = SOLO_AURA_ICON_SIZE,
+        })
+        tryCall(key .. "_en", container.SetAuraGroupEnabled, key, true)
+        return true, "ok"
+    end
+
+    local okAdd, addErr
+    if isHarmful then
+        okAdd, addErr = addGroup("debuffs", "HARMFUL|RAID", SOLO_MAX_DEBUFFS, nil)
+        addErr = "d:" .. tostring(addErr)
+    else
+        -- Single group for player-cast short healing buffs/HoTs (<= 120s),
+        -- excluding long buffs like Mark of the Wild (30m), Thorns (10m), Fortitude, Blessings.
+        okAdd, addErr = addGroup("playerHots", "HELPFUL|PLAYER|RAID", SOLO_MAX_BUFFS, {
+            hasExpiration = true,
+            maxDuration = 120,
+        })
+        addErr = "p:" .. tostring(addErr)
+    end
+
+    if not okAdd then
+        pcall(container.Hide, container)
+        return nil, "AddAuraGroup failed(tmpl=" .. tostring(usedTemplate) .. "): " .. tostring(addErr)
+    end
+
+    tryCall("enable", container.SetEnabled, true)
+    container:Show()
+    tryCall("update", container.UpdateAllAuras)
+    local errSuffix = (#errs > 0) and (" errs=[" .. table.concat(errs, "; ") .. "]") or ""
+    return container, "ok(tmpl=" .. tostring(usedTemplate) .. " grp=" .. tostring(addErr) .. errSuffix .. ")"
+end
+
+local function TryInitSoloNativeAuraContainers()
+    if soloNativeAuraContainersReady then return true end
+    if not soloFrame or not soloFrame.healthBar or InCombatLockdown() then return false end
+
+    local buffC, buffStatus = CreateNativeAuraContainer(soloFrame.healthBar, "SimpleHealSoloBuffContainer", false)
+    local debuffC, debuffStatus = CreateNativeAuraContainer(soloFrame.healthBar, "SimpleHealSoloDebuffContainer", true)
+
+    if buffC and debuffC then
+        soloFrame.buffAuraContainer = buffC
+        soloFrame.debuffAuraContainer = debuffC
+        soloNativeAuraContainersReady = true
+        for i = 1, SOLO_MAX_BUFFS do
+            if soloFrame.buffFrames and soloFrame.buffFrames[i] then soloFrame.buffFrames[i]:Hide() end
+        end
+        for i = 1, SOLO_MAX_DEBUFFS do
+            if soloFrame.debuffFrames and soloFrame.debuffFrames[i] then soloFrame.debuffFrames[i]:Hide() end
+        end
+        return true
+    end
+
+    if buffC then pcall(buffC.Hide, buffC) end
+    if debuffC then pcall(debuffC.Hide, debuffC) end
+    return false
+end
+
+local function UpdateSoloFrameAuras()
+    if not soloFrame or not soloFrame:IsShown() or not UnitExists("player") then return end
+    if soloNativeAuraContainersReady or TryInitSoloNativeAuraContainers() then return end
+
+    local buffs = CollectSoloBuffs("player", SOLO_MAX_BUFFS)
+    for i = 1, SOLO_MAX_BUFFS do
+        ApplyAuraToSoloIcon(soloFrame.buffFrames[i], "player", buffs[i], false)
+    end
+
+    local debuffs = CollectSoloDebuffs("player", SOLO_MAX_DEBUFFS)
+    for i = 1, SOLO_MAX_DEBUFFS do
+        ApplyAuraToSoloIcon(soloFrame.debuffFrames[i], "player", debuffs[i], true)
+    end
+end
+
+local soloAurasUpdatePending = false
+local function RequestSoloAurasUpdate()
+    if soloAurasUpdatePending then return end
+    soloAurasUpdatePending = true
+    if C_Timer and C_Timer.After then
+        C_Timer.After(0, function()
+            soloAurasUpdatePending = false
+            UpdateSoloFrameAuras()
+        end)
+    else
+        soloAurasUpdatePending = false
+        UpdateSoloFrameAuras()
+    end
+end
 
 -- ---------------------------------------------------------
 -- Universal Action Binding
@@ -1662,6 +2283,7 @@ end
                                                                                                                                                                                                                                                                 end
 
                                                                                                                                                                                                                                                                 RequestSoloStatsUpdate()
+                                                                                                                                                                                                                                                                RequestSoloAurasUpdate()
                                                                                                                                                                                                                                                                 end
 
                                                                                                                                                                                                                                                                 hooksecurefunc("CompactUnitFrame_SetUpFrame", function(unitFrame)
@@ -1697,6 +2319,7 @@ end
                                                                                                                                                                                                                                                                 frame:RegisterEvent("UNIT_MAXHEALTH")
                                                                                                                                                                                                                                                                 frame:RegisterEvent("UNIT_POWER_UPDATE")
                                                                                                                                                                                                                                                                 frame:RegisterEvent("UNIT_MAXPOWER")
+                                                                                                                                                                                                                                                                frame:RegisterEvent("UNIT_DISPLAYPOWER")
                                                                                                                                                                                                                                                                 frame:RegisterEvent("UNIT_PET")
                                                                                                                                                                                                                                                                 frame:RegisterEvent("PET_UI_UPDATE")
 frame:RegisterEvent("UNIT_AURA")
@@ -1719,6 +2342,7 @@ frame:RegisterEvent("GLOBAL_MOUSE_DOWN")
                                                                                                                                                                                                                                                                 ScanPlayerSpellbook()
                                                                                                                                                                                                                                                                 self:ApplyBindings()
                                                                                                                                                                                                                                                                 RequestSoloStatsUpdate()
+    RequestSoloAurasUpdate()
     RequestBuffAlertsUpdate()
     if C_Timer and C_Timer.After then C_Timer.After(1.0, UpdateAllBuffAlerts) end
                                                                                                                                                                                                                                                                 elseif event == "SPELLS_CHANGED" then
@@ -1726,19 +2350,22 @@ frame:RegisterEvent("GLOBAL_MOUSE_DOWN")
         elseif event == "PLAYER_REGEN_ENABLED" then
             self:ApplyBindings()
             RequestSoloStatsUpdate()
+            RequestSoloAurasUpdate()
             RequestBuffAlertsUpdate()
                                                                                                                                                                                                                                                                 elseif event == "GROUP_ROSTER_UPDATE" then
                                                                                                                                                                                                                                                                 if not IsInGroup() and not IsInRaid() then SimpleHealUnitBuffs = {} end
                                                                                                                                                                                                                                                                 self:ApplyBindings()
                                                                                                                                                                                                                                                                 RequestSoloStatsUpdate()
+    RequestSoloAurasUpdate()
     RequestBuffAlertsUpdate()
                                                                                                                                                                                                                                                                 elseif event == "UNIT_PET" or event == "PET_UI_UPDATE" then
                                                                                                                                                                                                                                                                 self:ApplyBindings()
                                                                                                                                                                                                                                                                 RequestSoloStatsUpdate()
-                                                                                                                                                                                                                                                                elseif event == "UNIT_HEALTH" or event == "UNIT_MAXHEALTH" or event == "UNIT_POWER_UPDATE" or event == "UNIT_MAXPOWER" then
+                                                                                                                                                                                                                                                                elseif event == "UNIT_HEALTH" or event == "UNIT_MAXHEALTH" or event == "UNIT_POWER_UPDATE" or event == "UNIT_MAXPOWER" or event == "UNIT_DISPLAYPOWER" then
                                                                                                                                                                                                                                 if arg1 == "player" or arg1 == "pet" then RequestSoloStatsUpdate() end
     elseif event == "UNIT_AURA" then
         RequestBuffAlertsUpdate()
+        if arg1 == "player" or arg1 == nil then RequestSoloAurasUpdate() end
     elseif event == "GLOBAL_MOUSE_DOWN" then
         if buffMenu:IsShown() and not (buffMenu.IsMouseOver and buffMenu:IsMouseOver()) then
             buffMenu:Hide()
