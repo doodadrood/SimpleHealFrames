@@ -249,10 +249,18 @@ local function GetNameAssignedBuffList(cleanName)
     return {}
 end
 
+local function SafeUnitIsUnit(u1, u2)
+    if not u1 or not u2 then return false end
+    if issecretvalue and (issecretvalue(u1) or issecretvalue(u2)) then return false end
+    local res = UnitIsUnit(u1, u2)
+    if issecretvalue and issecretvalue(res) then return false end
+    return res == true
+end
+
 local function GetUnitAssignedBuffList(unit, fallbackCleanName)
     local cleanName = GetCleanUnitName(unit) or fallbackCleanName
     local list = GetNameAssignedBuffList(cleanName)
-    if #list == 0 and unit and UnitIsUnit(unit, "player") then
+    if #list == 0 and unit and SafeUnitIsUnit(unit, "player") then
         list = GetNameAssignedBuffList("player")
     end
     return list
@@ -642,7 +650,7 @@ local function CheckSingleBuff(unit, nameToCheck)
     local targetSpellID = GetCachedSpellID(nameToCheck)
 
     -- 2. Direct player lookup by spell ID (O(1), immune to secret aura iteration issues)
-    if (unit == "player" or UnitIsUnit(unit, "player")) and targetSpellID and C_UnitAuras and C_UnitAuras.GetPlayerAuraBySpellID then
+    if (unit == "player" or SafeUnitIsUnit(unit, "player")) and targetSpellID and C_UnitAuras and C_UnitAuras.GetPlayerAuraBySpellID then
         local ok, aura = pcall(C_UnitAuras.GetPlayerAuraBySpellID, targetSpellID)
         if ok and aura then return true, false end
         if not ok then sawSecret = true end
@@ -797,7 +805,7 @@ local function ReadAuraExpiration(duration, expirationTime)
 end
 
 local function GetSingleBuffExpiration(unit, nameToCheck)
-    if (unit == "player" or UnitIsUnit(unit, "player")) and C_UnitAuras and C_UnitAuras.GetPlayerAuraBySpellID then
+    if (unit == "player" or SafeUnitIsUnit(unit, "player")) and C_UnitAuras and C_UnitAuras.GetPlayerAuraBySpellID then
         local spellID = GetCachedSpellID(nameToCheck)
         if spellID then
             local ok, aura = pcall(C_UnitAuras.GetPlayerAuraBySpellID, spellID)
@@ -1086,16 +1094,16 @@ local function OpenUnitContextMenu(unitFrame)
         unit = unit,
         name = name,
         server = server,
-        fromPlayerFrame = UnitIsUnit(unit, "player"),
+        fromPlayerFrame = SafeUnitIsUnit(unit, "player"),
     }
 
     local isPlainUnit = type(unit) == "string" and not (issecretvalue and issecretvalue(unit))
     local which = "TARGET"
-    if UnitIsUnit(unit, "player") then
+    if SafeUnitIsUnit(unit, "player") then
         which = "SELF"
-    elseif UnitIsUnit(unit, "pet") then
+    elseif SafeUnitIsUnit(unit, "pet") then
         which = "PET"
-    elseif UnitIsUnit(unit, "vehicle") then
+    elseif SafeUnitIsUnit(unit, "vehicle") then
         which = "VEHICLE"
     elseif UnitInRaid(unit) or (isPlainUnit and string.find(unit, "^raid")) then
         which = (UnitPopupMenus and not UnitPopupMenus["RAID_PLAYER"] and UnitPopupMenus["RAID"]) and "RAID" or "RAID_PLAYER"

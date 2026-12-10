@@ -1333,6 +1333,35 @@ run_test("20. Solo HoT Persists in Combat When RAID_IN_COMBAT Returns Empty (Lon
     _G.C_UnitAuras.GetAuraDuration = origGetAuraDuration
 end)
 
+run_test("21. Secret Boolean from UnitIsUnit on Raid Frame Does Not Crash ApplyBindings", function()
+    local origUnitIsUnit = _G.UnitIsUnit
+    local origRaidFrame1 = _G.CompactRaidFrame1
+    local origCas1 = SimpleHealSettings.ctrlaltshift1
+
+    local rf = CreateFrame("Button", "CompactRaidFrame1", UIParent)
+    rf:SetAttribute("unit", "raid1")
+    _G.CompactRaidFrame1 = rf
+    SimpleHealSettings.ctrlaltshift1 = "caststoredbuff"
+
+    -- Simulate WoW 12.0 returning a secret boolean from UnitIsUnit in a raid
+    _G.UnitIsUnit = function(u1, u2)
+        if u1 == "raid1" then
+            return create_secret_value("SecretBool")
+        end
+        return origUnitIsUnit(u1, u2)
+    end
+
+    mockState.inCombat = false
+    mainEventFrame:FireEvent("PLAYER_REGEN_ENABLED")
+
+    assert_eq(rf:GetAttribute("ctrl-alt-shift-type1"), "macro", "Raid frame binding still succeeds when UnitIsUnit returns secret boolean")
+
+    -- Restore mocks
+    _G.UnitIsUnit = origUnitIsUnit
+    _G.CompactRaidFrame1 = origRaidFrame1
+    SimpleHealSettings.ctrlaltshift1 = origCas1
+end)
+
 test_print("=================================================================")
 test_print(string.format("Results: %d passed, %d failed", passed, failed))
 test_print("=================================================================")
