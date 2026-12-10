@@ -1,5 +1,8 @@
 # SimpleHeal Changelog
 
+## v1.1.10 (2026-12-09)
+- **Raid Secret Boolean Fix (`UnitIsUnit`)**: Added a `SafeUnitIsUnit` wrapper checking `issecretvalue` on both inputs and return values across all `UnitIsUnit` calls, fixing Lua errors (`attempt to perform boolean test on a secret boolean value`) when binding raid frames after combat (`PLAYER_REGEN_ENABLED`).
+
 ## v1.1.9 (2026-12-02)
 - **Solo & Pet Frame Secret-Safe Health/Mana Display**: Updated `SimpleHealSoloFrame` and `SimpleHealPetFrame` to render health and power percentages (`UnitHealthPercent` / `UnitPowerPercent` with `CurveConstants.ScaleTo100`) and current values directly via `FontString:SetFormattedText`, fixing blank bar text under WoW 12.0 secret values. Added dynamic power-bar coloring (`UNIT_DISPLAYPOWER`) and middle-aligned text layout.
 - **Raid-Style Solo HoT & Debuff Icons (Combat-Safe)**: Added native Blizzard `AuraContainer` (`CustomAuraContainerTemplate`) buff and debuff icon rows to `SimpleHealSoloFrame`—showing player-cast short healing buffs/HoTs (`<= 120s`, e.g., Rejuvenation) in the bottom-right corner and raid-relevant debuffs with dispel-type borders in the bottom-left corner, both in and out of combat, with click-passthrough for click-casting.
